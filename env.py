@@ -1,3 +1,5 @@
+import types
+
 import numpy as np
 from gymnasium import spaces
 
@@ -6,9 +8,9 @@ from poke_env.environment import SinglesEnv
 from poke_env.player import DefaultBattleOrder, SingleBattleOrder
 from poke_env.ps_client.server_configuration import ServerConfiguration
 
-from action_mask import get_action_mask
-from config import BATTLE_FORMAT, N_ACTIONS, OBS_SIZE, SERVER_URL
-from features import battle_to_features
+from action_mask import build_action_orders, get_action_mask
+from config import BATTLE_FORMAT, N_ACTIONS, SERVER_URL
+from features import OBS_SIZE, battle_to_features
 
 
 class PokemonDQNEnv(SinglesEnv):
@@ -36,6 +38,18 @@ class PokemonDQNEnv(SinglesEnv):
             dtype=np.float32,
         )
 
+        self._patch_reset_battles()
+
+    def _patch_reset_battles(self) -> None:
+        """poke_env 0.15 bug workaround: reset() must never crash on a still-settling
+        battle, so replace each player's reset_battles() with a direct clear."""
+
+        def _reset(player):
+            player._battles = {}
+
+        for player in (self.agent1, self.agent2):
+            player.reset_battles = types.MethodType(_reset, player)
+
     def embed_battle(self, battle: AbstractBattle) -> np.ndarray:
         return battle_to_features(battle)
 
@@ -51,57 +65,13 @@ class PokemonDQNEnv(SinglesEnv):
         return get_action_mask(battle)
 
     @staticmethod
-    def _is_valid_order(order: SingleBattleOrder, battle: AbstractBattle) -> bool:
-        """Checks whether a generated order is actually legal according to poke-env."""
-        try:
-            order_message = order.message
-            valid_order_messages = {valid_order.message for valid_order in battle.valid_orders}
-            return order_message in valid_order_messages
-        except Exception:
-            return False
-
-    @staticmethod
     def action_to_order(
         action: int,
         battle: AbstractBattle,
         fake: bool = False,
         strict: bool = True,
     ) -> SingleBattleOrder:
-
-        if battle.finished or battle.wait:
-            return DefaultBattleOrder()
-
-        if 0 <= action <= 3:
-            move_idx = action
-            if move_idx < len(battle.available_moves):
-                order = SingleBattleOrder(
-                    battle.available_moves[move_idx],
-                    terastallize=False,
-                )
-
-                if PokemonDQNEnv._is_valid_order(order, battle):
-                    return order
-
-        if 4 <= action <= 7:
-            move_idx = action - 4
-            if battle.can_tera and move_idx < len(battle.available_moves):
-                order = SingleBattleOrder(
-                    battle.available_moves[move_idx],
-                    terastallize=True,
-                )
-
-                if PokemonDQNEnv._is_valid_order(order, battle):
-                    return order
-
-        if 8 <= action <= 12:
-            switch_idx = action - 8
-            if switch_idx < len(battle.available_switches):
-                order = SingleBattleOrder(
-                    battle.available_switches[switch_idx]
-                )
-
-                if PokemonDQNEnv._is_valid_order(order, battle):
-                    return order
-
-        # mask was built before the battle state changed; fall back safely
-        return DefaultBattleOrder()
+        # derived from the same table as the mask; if the state changed after the
+        # mask was built and the action is no longer legal, fall back safely
+        order = build_action_orders(battle).get(int(action))
+        return order if order is not None else DefaultBattleOrder()

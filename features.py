@@ -1,6 +1,6 @@
 import numpy as np
 
-from config import N_OPPONENT_SLOTS, N_SWITCHES, OBS_SIZE
+from config import N_MOVES, N_OPPONENT_SLOTS, N_SWITCHES
 
 TYPE_NAMES = [
     "BUG", "DARK", "DRAGON", "ELECTRIC", "FAIRY", "FIGHTING", "FIRE", "FLYING",
@@ -436,6 +436,33 @@ ACTIVE_MATCHUP_SIZE = (
 )
 
 
+# --- observation layout -----------------------------------------------------
+# Single source of truth for how the flat observation is sliced. battle_to_features
+# must emit segments in exactly this order; dqn.QNetwork reads slices from here.
+#   basic    : hp(2) fainted(2) n_moves, n_switches, can_tera (3) own boosts(5) opp boosts(5)
+#   moves    : N_MOVES blocks of MOVE_BLOCK_SIZE
+#   tail     : status(5+5) weather(4) context(4) hazards(8)
+BASIC_SIZE = 17
+MOVE_BLOCK_SIZE = 8
+TAIL_SIZE = 26
+
+_SEGMENTS = [
+    ("basic", BASIC_SIZE),
+    ("moves", N_MOVES * MOVE_BLOCK_SIZE),
+    ("tail", TAIL_SIZE),
+    ("switches", N_SWITCHES * SWITCH_BLOCK_SIZE),
+    ("matchup", ACTIVE_MATCHUP_SIZE),
+    ("opponents", N_OPPONENT_SLOTS * OPPONENT_SLOT_SIZE),
+]
+
+OBS_LAYOUT = {}
+_offset = 0
+for _name, _size in _SEGMENTS:
+    OBS_LAYOUT[_name] = (_offset, _offset + _size)
+    _offset += _size
+OBS_SIZE = _offset
+
+
 def battle_to_features(battle) -> np.ndarray:
     active = battle.active_pokemon
     opponent = battle.opponent_active_pokemon
@@ -521,7 +548,7 @@ def battle_to_features(battle) -> np.ndarray:
 
     assert result.shape[0] == OBS_SIZE, (
         f"battle_to_features produced {result.shape[0]} values, "
-        f"but OBS_SIZE in config.py is {OBS_SIZE}. Update OBS_SIZE to match."
+        f"but OBS_LAYOUT expects {OBS_SIZE}. Update the layout constants to match."
     )
 
     return result

@@ -15,7 +15,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from poke_env.battle import Battle
 
 from action_mask import get_action_mask
-from config import N_ACTIONS, OBS_SIZE
+from config import N_ACTIONS
+from features import OBS_SIZE
 from features import battle_to_features
 
 RAW_DIR = "replay_data/raw"

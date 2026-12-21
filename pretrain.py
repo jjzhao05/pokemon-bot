@@ -6,7 +6,9 @@ import torch
 import torch.nn.functional as F
 from torch.utils.data import DataLoader, TensorDataset
 
-from dqn import DEVICE, QNetwork
+from config import N_ACTIONS
+from dqn import ARCH_VERSION, DEVICE, QNetwork
+from features import OBS_SIZE
 
 DATASET_DIR = "replay_data/dataset"
 OUT_PATH = os.path.join("models", "pretrained_q_net.pt")
@@ -46,7 +48,7 @@ def evaluate(model, loader):
     with torch.no_grad():
         for obs, actions, masks in loader:
             obs, actions, masks = obs.to(DEVICE), actions.to(DEVICE), masks.to(DEVICE)
-            logits = model(obs)
+            logits = model.policy_logits(obs)
             loss = masked_cross_entropy(logits, actions, masks)
             loss_sum += loss.item() * obs.size(0)
             preds = logits.masked_fill(~masks, float("-1e9")).argmax(dim=1)
@@ -82,7 +84,7 @@ def main():
         model.train()
         for obs_b, actions_b, masks_b in train_loader:
             obs_b, actions_b, masks_b = obs_b.to(DEVICE), actions_b.to(DEVICE), masks_b.to(DEVICE)
-            logits = model(obs_b)
+            logits = model.policy_logits(obs_b)
             loss = masked_cross_entropy(logits, actions_b, masks_b)
 
             optimizer.zero_grad()
@@ -94,7 +96,11 @@ def main():
         print(f"Epoch {epoch + 1}/{EPOCHS} | val_loss={val_loss:.4f} | val_action_match={val_acc:.3f}")
 
     os.makedirs(os.path.dirname(OUT_PATH), exist_ok=True)
-    torch.save(model.state_dict(), OUT_PATH)
+    # The policy head is trained with cross-entropy; the Q (advantage) head is left at its
+    # init so RL never inherits logits masquerading as Q-values. The shared body
+    # (encoders + trunk) carries the pretrained knowledge into DQN training.
+    meta = {"arch_version": ARCH_VERSION, "obs_size": OBS_SIZE, "n_actions": N_ACTIONS}
+    torch.save({"meta": meta, "state_dict": model.state_dict()}, OUT_PATH)
     print(f"Saved pretrained weights to {OUT_PATH}")
 
 

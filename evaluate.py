@@ -8,7 +8,7 @@ from poke_env.ps_client.server_configuration import ServerConfiguration
 
 from action_mask import get_action_mask
 from config import BATTLE_FORMAT, SERVER_URL
-from dqn import DQNAgent
+from dqn import DQNAgent, IncompatibleCheckpoint
 from env import PokemonDQNEnv
 from features import battle_to_features
 
@@ -69,9 +69,13 @@ async def _evaluate_async(agent: DQNAgent, previous_checkpoint, n_battles: int) 
     }
 
     if previous_checkpoint and os.path.exists(previous_checkpoint):
-        previous_agent = DQNAgent()
-        previous_agent.load(previous_checkpoint)
-        opponents["previous_model"] = lambda: make_player(DQNPlayer, agent=previous_agent)
+        previous_agent = DQNAgent(buffer_size=1)
+        try:
+            previous_agent.load(previous_checkpoint)
+        except IncompatibleCheckpoint as e:
+            print(f"Skipping previous_model eval: {e}")
+        else:
+            opponents["previous_model"] = lambda: make_player(DQNPlayer, agent=previous_agent)
 
     results = {}
     for name, make_opponent in opponents.items():
