@@ -5,3 +5,6 @@ replay_data/
 pokemon-showdown/
 CLAUDE.md
 .claude/
+showdown.log
+train.log
+.venv/
