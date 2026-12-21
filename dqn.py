@@ -7,7 +7,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from config import N_ACTIONS, N_OPPONENT_SLOTS, N_SWITCHES, OBS_SIZE, USE_DIRECTML
+from config import N_ACTIONS, N_OPPONENT_SLOTS, N_SWITCHES, OBS_SIZE, USE_CUDA
 from features import ACTIVE_MATCHUP_SIZE, OPPONENT_SLOT_SIZE, SWITCH_BLOCK_SIZE
 
 SWITCHES_SIZE = N_SWITCHES * SWITCH_BLOCK_SIZE
@@ -16,15 +16,12 @@ GLOBAL_SIZE = OBS_SIZE - SWITCHES_SIZE - ACTIVE_MATCHUP_SIZE - OPPONENTS_SIZE
 MON_ENCODING_SIZE = 32
 
 
-# get device (DIRECTML if available, otherwise CPU)
+# get device (CUDA if available, otherwise CPU)
 def get_device():
-    if USE_DIRECTML:
-        try:
-            import torch_directml
-
-            return torch_directml.device()
-        except ImportError:
-            print("torch-directml not installed. Falling back to CPU.")
+    if USE_CUDA:
+        if torch.cuda.is_available():
+            return torch.device("cuda")
+        print("CUDA not available. Falling back to CPU.")
 
     return torch.device("cpu")
 
@@ -272,7 +269,7 @@ class DQNAgent:
 
     # load model from checkpoint
     def load(self, path: str):
-        # load onto CPU first to avoid DirectML device mapping errors, then move over
+        # load onto CPU first, then move to the active device
         checkpoint = torch.load(path, map_location=torch.device('cpu'), weights_only=False)
 
         self.q_net.load_state_dict(checkpoint["q_net"])
@@ -294,7 +291,8 @@ class DQNAgent:
 
     # loads network weights
     def load_q_net(self, path: str):
-        # load onto CPU first; mapping straight to a DirectML device fails
+        # load onto CPU first, then move to the active device
         state_dict = torch.load(path, map_location=torch.device("cpu"))
         self.q_net.load_state_dict(state_dict)
+        self.q_net.to(self.device)
         self.target_net.load_state_dict(self.q_net.state_dict())

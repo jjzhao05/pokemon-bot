@@ -3,3 +3,5 @@ __pycache__/
 models/
 replay_data/
 pokemon-showdown/
+CLAUDE.md
+.claude/

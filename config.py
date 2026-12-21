@@ -7,7 +7,7 @@ N_ACTIONS = N_MOVES + N_TERA_MOVES + N_SWITCHES
 
 OBS_SIZE = 784
 
-USE_DIRECTML = True
+USE_CUDA = True  # falls back to CPU if CUDA is unavailable
 
 BATTLE_FORMAT = "gen9randombattle"
 

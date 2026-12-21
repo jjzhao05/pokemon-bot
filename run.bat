@@ -70,10 +70,10 @@ if errorlevel 1 (
     pip install poke-env torch gymnasium numpy
 )
 
-python -c "import torch_directml" >nul 2>nul
+python -c "import torch,sys; sys.exit(0 if torch.cuda.is_available() else 1)" >nul 2>nul
 if errorlevel 1 (
-    echo Installing torch-directml for GPU acceleration - optional, ignore if this fails...
-    pip install torch-directml
+    echo WARNING: PyTorch cannot see a CUDA GPU - training will fall back to CPU.
+    echo For GPU support install a CUDA build of torch: https://pytorch.org/get-started/locally/
 )
 
 echo.

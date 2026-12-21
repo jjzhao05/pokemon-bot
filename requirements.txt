@@ -6,4 +6,3 @@ requests
 pandas
 matplotlib
 statsmodels
-torch-directml
