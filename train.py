@@ -29,6 +29,10 @@ EVAL_BATTLES = 20
 RESULTS_CSV = "evaluation_results.csv"
 
 OPPONENT_UPDATE_EVERY = 200
+CHECKPOINT_EVERY = 50
+
+# continue from models/dqn_checkpoint.pt if it exists (set False to start fresh)
+RESUME = True
 
 METRICS_CSV = "training_metrics.csv"
 METRICS_FIELDS = [
@@ -77,6 +81,19 @@ def latest_history_checkpoint(history_dir: str):
     return os.path.join(history_dir, checkpoints[-1]) if checkpoints else None
 
 
+def last_logged_episode(csv_path: str) -> int:
+    if not os.path.exists(csv_path):
+        return 0
+    last = 0
+    with open(csv_path, newline="") as f:
+        for row in csv.DictReader(f):
+            try:
+                last = int(row["episode"])
+            except (KeyError, ValueError):
+                pass
+    return last
+
+
 def main():
     os.makedirs(SAVE_DIR, exist_ok=True)
     os.makedirs(HISTORY_DIR, exist_ok=True)
@@ -88,7 +105,16 @@ def main():
     env = PokemonDQNEnv()
     agent = DQNAgent()
 
-    if os.path.exists(PRETRAINED_PATH):
+    start_episode = 0
+    if RESUME and os.path.exists(SAVE_PATH):
+        checkpoint = agent.load(SAVE_PATH)
+        if "episode" in checkpoint:
+            start_episode = int(checkpoint["episode"])
+        else:
+            # older checkpoint without an episode counter: infer from the metrics log
+            start_episode = last_logged_episode(METRICS_CSV) // CHECKPOINT_EVERY * CHECKPOINT_EVERY
+        print(f"Resumed from {SAVE_PATH} at episode {start_episode} (replay buffer starts empty)")
+    elif os.path.exists(PRETRAINED_PATH):
         agent.load_q_net(PRETRAINED_PATH)
         print(f"Loaded pretrained weights from {PRETRAINED_PATH}")
 
@@ -100,7 +126,7 @@ def main():
     # patch both players so reset() never crashes on a still-settling battle
     patch_reset_battles(env)
 
-    for episode in range(EPISODES):
+    for episode in range(start_episode, EPISODES):
         episode_start = time.time()
         obs, info = env.reset()
 
@@ -259,9 +285,9 @@ def main():
             "duration_seconds": duration_seconds,
         })
 
-        # save model checkpoint every 50 episodes
-        if (episode + 1) % 50 == 0:
-            agent.save(SAVE_PATH)
+        # save model checkpoint periodically
+        if (episode + 1) % CHECKPOINT_EVERY == 0:
+            agent.save(SAVE_PATH, episode + 1)
             print(f"Saved checkpoint to {SAVE_PATH}")
 
         # refresh the frozen self-play opponent snapshot periodically
@@ -273,7 +299,7 @@ def main():
         # random, then log win rates to RESULTS_CSV
         if (episode + 1) % EVAL_EVERY == 0:
             previous_checkpoint = latest_history_checkpoint(HISTORY_DIR)
-            agent.save(os.path.join(HISTORY_DIR, f"cp_{episode + 1}.pt"))
+            agent.save(os.path.join(HISTORY_DIR, f"cp_{episode + 1}.pt"), episode + 1)
 
             print(f"Evaluating at episode {episode + 1}...")
             results = evaluate_agent(agent, previous_checkpoint=previous_checkpoint, n_battles=EVAL_BATTLES)
@@ -281,7 +307,7 @@ def main():
             print(f"Eval results: {results}")
 
     # save final model after training finishes
-    agent.save(SAVE_PATH)
+    agent.save(SAVE_PATH, EPISODES)
     env.close()
     print(f"Training complete. Final model saved to {SAVE_PATH}")
 

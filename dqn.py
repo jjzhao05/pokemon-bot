@@ -256,19 +256,20 @@ class DQNAgent:
         return loss.item()
 
     # saves model checkpoint
-    def save(self, path: str):
+    def save(self, path: str, episode: int = 0):
         torch.save(
             {
                 "q_net": self.q_net.state_dict(),
                 "target_net": self.target_net.state_dict(),
                 "optimizer": self.optimizer.state_dict(),
                 "train_steps": self.train_steps,
+                "episode": episode,
             },
             path,
         )
 
     # load model from checkpoint
-    def load(self, path: str):
+    def load(self, path: str) -> dict:
         # load onto CPU first, then move to the active device
         checkpoint = torch.load(path, map_location=torch.device('cpu'), weights_only=False)
 
@@ -284,6 +285,8 @@ class DQNAgent:
             for k, v in state.items():
                 if torch.is_tensor(v):
                     state[k] = v.to(self.device)
+
+        return checkpoint
 
     # saves network weights
     def save_q_net(self, path: str):
