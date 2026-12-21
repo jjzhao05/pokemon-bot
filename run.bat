@@ -80,7 +80,7 @@ echo.
 echo Starting training. Close this window or press Ctrl+C to stop.
 echo The Showdown server is running in its own window - close that separately when you're done.
 echo.
-python train.py
+python train.py %*
 
 echo.
 echo Training stopped.

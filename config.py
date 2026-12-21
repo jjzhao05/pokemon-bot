@@ -44,27 +44,31 @@ class DQNConfig:
 
 @dataclass
 class TrainConfig:
-    episodes: int = 10000
+    # long run: max_hours is the real stop condition, episodes is just a high cap
+    episodes: int = 1_000_000
+    max_hours: float = 16.0  # None = run until `episodes`
     max_steps: int = 200
 
     epsilon_start: float = 1.0
     epsilon_end: float = 0.05
-    epsilon_decay: float = 0.9995
+    # reaches epsilon_end around episode 60k, so a 16 h run (~200k+ episodes) spends
+    # most of its time exploiting instead of hitting the floor after ~4k episodes
+    epsilon_decay: float = 0.99995
     # exploration for the frozen self-play opponent (independent of the learner's)
     opponent_epsilon: float = 0.05
 
     save_dir: str = "models"
-    eval_every: int = 500
+    eval_every: int = 2000
     eval_battles: int = 20
     results_csv: str = "evaluation_results.csv"
     metrics_csv: str = "training_metrics.csv"
 
     checkpoint_every: int = 50
     # the replay buffer is large; it is persisted less often than the model
-    replay_save_every: int = 500
+    replay_save_every: int = 5000
 
     # self-play opponent pool
-    opponent_update_every: int = 200  # add a snapshot of the learner to the pool
+    opponent_update_every: int = 1000  # add a snapshot of the learner to the pool
     opponent_pool_size: int = 10
     opponent_latest_prob: float = 0.5  # chance of facing the newest snapshot
 

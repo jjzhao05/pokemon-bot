@@ -291,8 +291,14 @@ class Trainer:
 
     def train(self) -> None:
         cfg = self.cfg
+        run_start = time.time()
+        completed = self.start_episode  # episodes finished so far (1-based count)
 
         for episode in range(self.start_episode, cfg.episodes):
+            if cfg.max_hours and time.time() - run_start >= cfg.max_hours * 3600:
+                print(f"Reached the {cfg.max_hours} h time limit after {completed} episodes.")
+                break
+
             started = time.time()
             rewards, losses, steps = self.run_episode(episode)
 
@@ -323,8 +329,9 @@ class Trainer:
             })
 
             self._after_episode(episode)
+            completed = episode + 1
 
-        self.agent.save(self.save_path, cfg.episodes)
+        self.agent.save(self.save_path, completed)
         self.agent.save_replay(self.replay_path)
         self.env.close()
         print(f"Training complete. Final model saved to {self.save_path}")
@@ -336,9 +343,15 @@ def main():
         "--encoder", choices=ENCODERS, default=DQNConfig.encoder,
         help="network body; non-default encoders write to their own models/ subfolder and CSVs",
     )
+    parser.add_argument(
+        "--hours", type=float, default=None,
+        help="stop after this many hours (default: TrainConfig.max_hours)",
+    )
     args = parser.parse_args()
 
     cfg, dqn_cfg = TrainConfig(), DQNConfig(encoder=args.encoder)
+    if args.hours is not None:
+        cfg.max_hours = args.hours
     apply_encoder_paths(cfg, dqn_cfg)
     print(f"Config: {asdict(cfg)}\n        {asdict(dqn_cfg)}")
     Trainer(cfg, dqn_cfg).train()

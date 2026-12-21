@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Linux equivalent of run.bat: starts a local Showdown server, then trains.
-# Usage: ./run.sh            (foreground)
+# Usage: ./run.sh [--encoder mlp|attention|gru]   (foreground)
 #        nohup ./run.sh > train.log 2>&1 &    (survives SSH disconnect)
 set -euo pipefail
 
@@ -34,10 +34,11 @@ PY=.venv/bin/python
 if command -v fuser >/dev/null; then fuser -k "$PORT/tcp" 2>/dev/null || true; fi
 
 echo "Starting Showdown server on port $PORT..."
-(cd "$SHOWDOWN_DIR" && node pokemon-showdown start --no-security "$PORT") > showdown.log 2>&1 &
+# exec so SERVER_PID is node itself and the EXIT trap really stops the server
+(cd "$SHOWDOWN_DIR" && exec node pokemon-showdown start --no-security "$PORT") > showdown.log 2>&1 &
 SERVER_PID=$!
 trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
 sleep 6
 
 $PY -c "import torch; print('CUDA available:', torch.cuda.is_available())"
-$PY train.py
+$PY -u train.py "$@"
