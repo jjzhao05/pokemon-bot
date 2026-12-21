@@ -1,3 +1,4 @@
+import argparse
 import glob
 import os
 
@@ -6,12 +7,11 @@ import torch
 import torch.nn.functional as F
 from torch.utils.data import DataLoader, TensorDataset
 
-from config import N_ACTIONS
-from dqn import ARCH_VERSION, DEVICE, QNetwork
+from config import ENCODERS, N_ACTIONS, DQNConfig, TrainConfig, apply_encoder_paths
+from dqn import ARCH_VERSION, DEVICE, QNetwork, encoder_meta
 from features import OBS_SIZE
 
 DATASET_DIR = "replay_data/dataset"
-OUT_PATH = os.path.join("models", "pretrained_q_net.pt")
 EPOCHS = 10
 BATCH_SIZE = 256
 LR = 1e-3
@@ -58,6 +58,14 @@ def evaluate(model, loader):
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Behaviour-cloning pretraining from replays.")
+    parser.add_argument("--encoder", choices=ENCODERS, default=DQNConfig.encoder)
+    args = parser.parse_args()
+
+    dqn_cfg, train_cfg = DQNConfig(encoder=args.encoder), TrainConfig()
+    apply_encoder_paths(train_cfg, dqn_cfg)
+    out_path = train_cfg.pretrained_path
+
     obs, actions, masks = load_dataset(DATASET_DIR)
     n = obs.shape[0]
     print(f"Total samples: {n}")
@@ -77,7 +85,9 @@ def main():
     train_loader = DataLoader(train_ds, batch_size=BATCH_SIZE, shuffle=True)
     val_loader = DataLoader(val_ds, batch_size=BATCH_SIZE, shuffle=False)
 
-    model = QNetwork().to(DEVICE)
+    if dqn_cfg.encoder == "gru":
+        print("Note: replay shards have no battle boundaries, so the GRU is pretrained with empty history.")
+    model = QNetwork(dqn_cfg).to(DEVICE)
     optimizer = torch.optim.Adam(model.parameters(), lr=LR)
 
     for epoch in range(EPOCHS):
@@ -95,13 +105,13 @@ def main():
         val_loss, val_acc = evaluate(model, val_loader)
         print(f"Epoch {epoch + 1}/{EPOCHS} | val_loss={val_loss:.4f} | val_action_match={val_acc:.3f}")
 
-    os.makedirs(os.path.dirname(OUT_PATH), exist_ok=True)
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
     # The policy head is trained with cross-entropy; the Q (advantage) head is left at its
     # init so RL never inherits logits masquerading as Q-values. The shared body
     # (encoders + trunk) carries the pretrained knowledge into DQN training.
-    meta = {"arch_version": ARCH_VERSION, "obs_size": OBS_SIZE, "n_actions": N_ACTIONS}
-    torch.save({"meta": meta, "state_dict": model.state_dict()}, OUT_PATH)
-    print(f"Saved pretrained weights to {OUT_PATH}")
+    meta = {"arch_version": ARCH_VERSION, "obs_size": OBS_SIZE, "n_actions": N_ACTIONS, **encoder_meta(dqn_cfg)}
+    torch.save({"meta": meta, "state_dict": model.state_dict()}, out_path)
+    print(f"Saved pretrained weights to {out_path}")
 
 
 if __name__ == "__main__":

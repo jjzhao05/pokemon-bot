@@ -28,6 +28,19 @@ class DQNConfig:
     tau: float = 0.005  # Polyak soft target update rate (per train step)
     grad_clip: float = 10.0
 
+    # network body: "mlp" (pooled per-slot encoders), "attention" (entity transformer)
+    # or "gru" (MLP body + GRU over a short window of recent turns)
+    encoder: str = "mlp"
+    gru_history: int = 4  # window length in turns, current one included
+    attn_dim: int = 64
+    attn_layers: int = 2
+    attn_heads: int = 4
+
+    @property
+    def history_len(self) -> int:
+        """Previous observations fed alongside the current one (0 = stateless encoder)."""
+        return self.gru_history - 1 if self.encoder == "gru" else 0
+
 
 @dataclass
 class TrainConfig:
@@ -57,3 +70,23 @@ class TrainConfig:
 
     # continue from models/dqn_checkpoint.pt if it exists (set False to start fresh)
     resume: bool = True
+
+    pretrained_path: str = "models/pretrained_q_net.pt"
+
+
+ENCODERS = ("mlp", "attention", "gru")
+
+
+def apply_encoder_paths(train_cfg: "TrainConfig", dqn_cfg: "DQNConfig") -> None:
+    """Gives each non-default encoder its own output files so runs can be compared
+    side by side. The default ("mlp") keeps the original paths."""
+    if dqn_cfg.encoder not in ENCODERS:
+        raise ValueError(f"encoder must be one of {ENCODERS}, got {dqn_cfg.encoder!r}")
+    if dqn_cfg.encoder == "mlp":
+        return
+
+    tag = dqn_cfg.encoder
+    train_cfg.save_dir = f"{train_cfg.save_dir}/{tag}"
+    train_cfg.metrics_csv = f"training_metrics_{tag}.csv"
+    train_cfg.results_csv = f"evaluation_results_{tag}.csv"
+    train_cfg.pretrained_path = f"models/pretrained_q_net_{tag}.pt"

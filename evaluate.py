@@ -8,7 +8,7 @@ from poke_env.ps_client.server_configuration import ServerConfiguration
 
 from action_mask import get_action_mask
 from config import BATTLE_FORMAT, SERVER_URL
-from dqn import DQNAgent, IncompatibleCheckpoint
+from dqn import DQNAgent, HistoryTracker, IncompatibleCheckpoint
 from env import PokemonDQNEnv
 from features import battle_to_features
 
@@ -29,6 +29,7 @@ class DQNPlayer(Player):
     def __init__(self, agent: DQNAgent, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.agent = agent
+        self._histories = {}  # battle_tag -> HistoryTracker (gru encoder only)
 
     def choose_move(self, battle):
         if battle.finished or battle.wait:
@@ -39,7 +40,9 @@ class DQNPlayer(Player):
             return self.choose_default_move()
 
         obs = battle_to_features(battle)
-        action = self.agent.select_action(obs, mask, epsilon=0.0)
+        tracker = self._histories.setdefault(battle.battle_tag, HistoryTracker(self.agent.history_len))
+        action = self.agent.select_action(obs, mask, epsilon=0.0, history=tracker.get())
+        tracker.push(obs)
         return PokemonDQNEnv.action_to_order(action, battle)
 
 
@@ -69,7 +72,7 @@ async def _evaluate_async(agent: DQNAgent, previous_checkpoint, n_battles: int) 
     }
 
     if previous_checkpoint and os.path.exists(previous_checkpoint):
-        previous_agent = DQNAgent(buffer_size=1)
+        previous_agent = DQNAgent(agent.config, buffer_size=1)
         try:
             previous_agent.load(previous_checkpoint)
         except IncompatibleCheckpoint as e:

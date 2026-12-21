@@ -11,6 +11,13 @@ TRAINING_METRICS_CSV = "training_metrics.csv"
 EVAL_RESULTS_CSV = "evaluation_results.csv"
 OUTPUT_DIR = "plots"
 
+# encoder runs to overlay in the comparison plot (label -> evaluation CSV)
+COMPARISON_RUNS = {
+    "mlp": "evaluation_results.csv",
+    "attention": "evaluation_results_attention.csv",
+    "gru": "evaluation_results_gru.csv",
+}
+
 LOESS_FRAC = 0.08  # fraction of points used for each local fit - lower = less smooth
 LOESS_MIN_POINTS = 8  # floor on neighbors per local fit - keeps sparse series (eval) actually smoothed
 LOESS_LINE_COLOR = "black"  # fixed contrasting color for single-series plots
@@ -105,10 +112,49 @@ def plot_evaluation_results():
     print(f"Saved {out_path}")
 
 
+def plot_encoder_comparison():
+    """One panel per opponent, one line per encoder run, so mlp vs attention is direct."""
+    runs = {label: pd.read_csv(path) for label, path in COMPARISON_RUNS.items() if os.path.exists(path)}
+    if len(runs) < 2:
+        print("Skipping encoder comparison - need evaluation CSVs for both encoders.")
+        return
+
+    opponents = sorted(set().union(*(df["opponent"].unique() for df in runs.values())))
+    colors = plt.cm.tab10.colors
+
+    cols = 2
+    rows = (len(opponents) + cols - 1) // cols
+    fig, axes = plt.subplots(rows, cols, figsize=(12, 4.5 * rows), squeeze=False)
+
+    for ax, opponent in zip(axes.flat, opponents):
+        for i, (label, df) in enumerate(runs.items()):
+            sub = df[df["opponent"] == opponent]
+            color = colors[i % len(colors)]
+            ax.scatter(sub["episode"], sub["win_rate"], s=20, alpha=0.4, color=color, label=label)
+            add_loess(ax, sub["episode"], sub["win_rate"], darken(color))
+        ax.axhline(0.5, color="gray", linestyle="--", linewidth=1)
+        ax.set_ylim(-0.05, 1.05)
+        ax.set_title(f"vs {opponent}")
+        ax.set_xlabel("episode")
+        ax.set_ylabel("win rate")
+        ax.legend()
+        ax.grid(alpha=0.3)
+
+    for ax in list(axes.flat)[len(opponents):]:
+        ax.set_visible(False)
+
+    fig.suptitle("Encoder comparison: evaluation win rate")
+    fig.tight_layout()
+    out_path = os.path.join(OUTPUT_DIR, "encoder_comparison.png")
+    fig.savefig(out_path, dpi=150)
+    print(f"Saved {out_path}")
+
+
 def main():
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     plot_training_metrics()
     plot_evaluation_results()
+    plot_encoder_comparison()
 
 
 if __name__ == "__main__":

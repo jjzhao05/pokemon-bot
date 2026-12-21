@@ -1,3 +1,4 @@
+import argparse
 import csv
 import os
 import random
@@ -7,8 +8,8 @@ from dataclasses import asdict
 import numpy as np
 import torch
 
-from config import SEED, DQNConfig, TrainConfig
-from dqn import DQNAgent, IncompatibleCheckpoint
+from config import ENCODERS, SEED, DQNConfig, TrainConfig, apply_encoder_paths
+from dqn import DQNAgent, HistoryTracker, IncompatibleCheckpoint
 from env import PokemonDQNEnv
 from evaluate import evaluate_agent, log_results
 
@@ -85,8 +86,8 @@ def battle_finished(env: PokemonDQNEnv) -> bool:
     )
 
 
-def choose_action(agent: DQNAgent, agent_obs: dict, epsilon: float) -> int:
-    return agent.select_action(agent_obs["observation"], agent_obs["action_mask"], epsilon)
+def choose_action(agent: DQNAgent, agent_obs: dict, epsilon: float, history=None) -> int:
+    return agent.select_action(agent_obs["observation"], agent_obs["action_mask"], epsilon, history)
 
 
 class Trainer:
@@ -97,7 +98,7 @@ class Trainer:
         self.save_path = os.path.join(cfg.save_dir, "dqn_checkpoint.pt")
         self.replay_path = os.path.join(cfg.save_dir, "replay_buffer.npz")
         self.history_dir = os.path.join(cfg.save_dir, "history")
-        self.pretrained_path = os.path.join(cfg.save_dir, "pretrained_q_net.pt")
+        self.pretrained_path = cfg.pretrained_path
 
         os.makedirs(cfg.save_dir, exist_ok=True)
         os.makedirs(self.history_dir, exist_ok=True)
@@ -157,7 +158,7 @@ class Trainer:
         for path in history_checkpoints(self.history_dir)[-(self.cfg.opponent_pool_size - 1):]:
             try:
                 payload = torch.load(path, map_location="cpu", weights_only=False)
-                DQNAgent._check_meta(payload.get("meta"), path)
+                DQNAgent._check_meta(payload.get("meta"), path, self.dqn_cfg)
                 self.pool.add(payload["q_net"])
             except (IncompatibleCheckpoint, KeyError, OSError):
                 continue
@@ -178,6 +179,10 @@ class Trainer:
         obs, _ = env.reset()
         epsilon = self.epsilon(episode)
 
+        # recent-turn windows (only used by the gru encoder; empty otherwise)
+        learner_hist = HistoryTracker(agent.history_len)
+        opponent_hist = HistoryTracker(self.opponent_agent.history_len)
+
         episode_rewards = {agent_id: 0.0 for agent_id in obs.keys()}
         losses = []
         steps_taken = 0
@@ -197,15 +202,21 @@ class Trainer:
 
                 if i == 0:
                     # agent1 is the learner; only its transitions are stored
-                    actions[agent_id] = choose_action(agent, agent_obs, epsilon)
+                    history = learner_hist.get()
+                    actions[agent_id] = choose_action(agent, agent_obs, epsilon, history)
                     prev[agent_id] = {
                         "observation": agent_obs["observation"].copy(),
                         "action_mask": agent_obs["action_mask"].copy(),
                         "action": actions[agent_id],
+                        "history": history,
                     }
+                    learner_hist.push(agent_obs["observation"])
                 else:
                     # agent2 plays a frozen pool snapshot with its own small epsilon
-                    actions[agent_id] = choose_action(self.opponent_agent, agent_obs, cfg.opponent_epsilon)
+                    actions[agent_id] = choose_action(
+                        self.opponent_agent, agent_obs, cfg.opponent_epsilon, opponent_hist.get()
+                    )
+                    opponent_hist.push(agent_obs["observation"])
 
             if battle_finished(env):
                 break
@@ -233,6 +244,8 @@ class Trainer:
                     next_obs=next_obs[agent_id]["observation"],
                     next_mask=next_obs[agent_id]["action_mask"],
                     done=done,
+                    hist=data["history"],
+                    next_hist=learner_hist.get(),
                 )
                 episode_rewards[agent_id] = episode_rewards.get(agent_id, 0.0) + reward
 
@@ -318,7 +331,15 @@ class Trainer:
 
 
 def main():
-    cfg, dqn_cfg = TrainConfig(), DQNConfig()
+    parser = argparse.ArgumentParser(description="Train the Pokemon DQN agent.")
+    parser.add_argument(
+        "--encoder", choices=ENCODERS, default=DQNConfig.encoder,
+        help="network body; non-default encoders write to their own models/ subfolder and CSVs",
+    )
+    args = parser.parse_args()
+
+    cfg, dqn_cfg = TrainConfig(), DQNConfig(encoder=args.encoder)
+    apply_encoder_paths(cfg, dqn_cfg)
     print(f"Config: {asdict(cfg)}\n        {asdict(dqn_cfg)}")
     Trainer(cfg, dqn_cfg).train()
 
